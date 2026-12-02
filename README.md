@@ -1,184 +1,239 @@
 # Go Blob
 
 [![Go Reference](https://pkg.go.dev/badge/github.com/mokiat/gblob.svg)](https://pkg.go.dev/github.com/mokiat/gblob)
-![Build Status](https://github.com/mokiat/gblob/workflows/Go/badge.svg)
-[![Go Report Card](https://goreportcard.com/badge/github.com/mokiat/gblob)](https://goreportcard.com/report/github.com/mokiat/gblob)
+[![Build Status](https://github.com/mokiat/gblob/actions/workflows/go.yml/badge.svg)](https://github.com/mokiat/gblob/actions/workflows/go.yml)
+[![Go Version](https://img.shields.io/github/go-mod/go-version/mokiat/gblob)](go.mod)
+[![License](https://img.shields.io/github/license/mokiat/gblob)](LICENSE)
 
-A package that provides utilities for writing and reading primitive types to and from byte sequences.
+A Go package for writing and reading primitive types to and from byte sequences, plus a packed binary encoder for whole data structures.
+
+| API | Use it for |
+| --- | --- |
+| [Block](#block-api) | Reading and writing values at specific offsets inside a `[]byte` |
+| [TypedWriter / TypedReader](#typedwriter--typedreader-api) | Streaming primitive values to an `io.Writer` or from an `io.Reader` |
+| [PackedEncoder / PackedDecoder](#packedencoder--packeddecoder-api) | Serializing structs, arrays, slices, maps and strings |
+
+Every API comes in a **Little Endian** and a **Big Endian** variant.
+
+
+## Installation
+
+```sh
+go get github.com/mokiat/gblob
+```
 
 
 ## User's Guide
 
-For a more complete documentation, check the [GoDocs](https://pkg.go.dev/github.com/mokiat/gblob).
+For the complete documentation, check the [Go Reference](https://pkg.go.dev/github.com/mokiat/gblob).
 
 
 ### Block API
 
-The **Block** API allows one to place values of concrete primitive types at specific offsets inside a byte slice. It is up to the caller to ensure that the slice has the necessary size.
-
-**Example:**
+The **Block** API places values of concrete primitive types at specific offsets inside a byte slice. It is up to the caller to ensure that the slice is large enough.
 
 ```go
 offset := 4
 block := make(gblob.LittleEndianBlock, 32)
 block.SetFloat32(offset, 3.5)
-fmt.Println(block.Float32(offset))
+fmt.Println(block.Float32(offset)) // 3.5
 ```
 
-This API is similar to Go's built-in `binary.ByteOrder`. The difference here is that the gblob API is slightly more compact, it has helper functions for more primitive types and allows one to pass an offset into the byte slice for better readability.
+This API is similar to Go's `binary.ByteOrder`, but it is slightly more compact, has helpers for more primitive types (including signed integers and floats) and takes an offset into the byte slice for better readability.
 
-There are two implementations available - **LittleEndianBlock** and **BigEndianBlock**, depending on the desired byte order.
+Implementations: `LittleEndianBlock` and `BigEndianBlock`.
 
 
 ### TypedWriter / TypedReader API
 
-The **TypedWriter** API allows one to write concrete primitive types to an `io.Writer`. No padding or alignment is added to the output.
-
-**Example:**
+The **TypedWriter** API writes concrete primitive types to an `io.Writer`. No padding or alignment is added to the output.
 
 ```go
 var buffer bytes.Buffer
 writer := gblob.NewLittleEndianWriter(&buffer)
-writer.WriteUint64(0x13743521FA954321)
+if err := writer.WriteUint64(0x13743521FA954321); err != nil {
+	return err
+}
 ```
 
-There are two implementations available - **NewLittleEndianWriter** and **NewBigEndianWriter**, depending on the desired byte order.
-
-The **TypedReader** API allows one to read concrete primitive types from an `io.Reader`.
-
-**Example:**
+The **TypedReader** API reads concrete primitive types from an `io.Reader`. It can also skip bytes, using `Seek` when the reader supports it.
 
 ```go
-buffer := bytes.NewBuffer([]uint8{
-  0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x20,
+buffer := bytes.NewBuffer([]byte{
+	0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x20,
 })
 reader := gblob.NewLittleEndianReader(buffer)
 value, err := reader.ReadUint64()
 ```
 
-There are two implementations available - **NewLittleEndianReader** and **NewBigEndianReader**, depending on the desired byte order.
+Constructors: `NewLittleEndianWriter` / `NewBigEndianWriter` and `NewLittleEndianReader` / `NewBigEndianReader`.
+
+> [!TIP]
+> Both types reuse an internal 8-byte buffer, so reading and writing values does not allocate memory.
 
 
 ### PackedEncoder / PackedDecoder API
 
-The **PackedEncoder** API allows one to marshal a data structure to a binary
-sequence.
-
-**Example:**
+The **PackedEncoder** API marshals a data structure to a binary sequence, field by field and without any padding.
 
 ```go
+type Point struct {
+	X float32
+	Y float32
+}
+
 var buffer bytes.Buffer
-gblob.NewLittleEndianPackedEncoder(&buffer).Encode(struct{
-  A float32
-  B uint64
-}{
-  A: 3.14,
-  B: 0xFF003344FF003344,
-})
+encoder := gblob.NewLittleEndianPackedEncoder(&buffer)
+if err := encoder.Encode(Point{X: 3.14, Y: 2.71}); err != nil {
+	return err
+}
 ```
 
-There are two implementations available - **NewLittleEndianPackedEncoder** and **NewBigEndianPackedEncoder**, depending on the desired byte order.
-
-This is similar to Go's `bytes.Write`, except that it supports slices, maps and strings.
-
-The **PackedDecoder** API allows one to unmarshal a data structure from a
-binary sequence that was previously marshaled through the PackedEncoder API.
-
-**Example:**
+The **PackedDecoder** API unmarshals a data structure from a binary sequence that was produced by a `PackedEncoder`. The target must be a non-nil pointer.
 
 ```go
-buffer := bytes.NewBuffer([]uint8{
-  0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19, 0x20,
-})
-var target uint64
-gblob.NewLittleEndianPackedDecoder(buffer).Decode(&target)
+var point Point
+decoder := gblob.NewLittleEndianPackedDecoder(&buffer)
+if err := decoder.Decode(&point); err != nil {
+	return err
+}
 ```
 
-There are two implementations available - **NewLittleEndianPackedDecoder** and **NewBigEndianPackedDecoder**, depending on the desired byte order.
+Constructors: `NewLittleEndianPackedEncoder` / `NewBigEndianPackedEncoder` and `NewLittleEndianPackedDecoder` / `NewBigEndianPackedDecoder`.
 
-This is similar to Go's `bytes.Read`, except that it supports slices, maps and strings.
+This is similar to Go's `binary.Write` and `binary.Read`, except that it also supports slices, maps and strings.
+
+#### Supported types
+
+| Type | Encoding |
+| --- | --- |
+| `bool` | 1 byte |
+| `int8` … `int64`, `uint8` … `uint64` | 1, 2, 4 or 8 bytes |
+| `float32`, `float64` | 4 or 8 bytes (IEEE 754) |
+| `string`, slices, maps | `uint64` length, followed by the items |
+| arrays, structs | the items or fields, one after another |
+| pointers | the value being pointed to |
+
+Platform-dependent types (`int`, `uint`, `uintptr`), complex numbers, interfaces, channels and functions are not supported.
+
+#### Custom encoding
+
+A type can provide its own encoding by implementing `PackedEncodable` and `PackedDecodable`. Implement `EncodePacked` with a **value** receiver and `DecodePacked` with a **pointer** receiver, so that the methods are used wherever the type appears: as the top-level value, as a struct field, or inside a slice, array or map.
+
+```go
+type Color struct {
+	R, G, B uint8
+}
+
+func (c Color) EncodePacked(writer gblob.TypedWriter) error {
+	return writer.WriteBytes([]byte{c.R, c.G, c.B})
+}
+
+func (c *Color) DecodePacked(reader gblob.TypedReader) error {
+	var data [3]byte
+	if err := reader.ReadBytes(data[:]); err != nil {
+		return err
+	}
+	c.R, c.G, c.B = data[0], data[1], data[2]
+	return nil
+}
+```
 
 
 ## Performance
 
-Following are some benchmark results. They compare this library against Go's `binary` and `gob` packages, since those are closest in terms of features. Results are based on the following hardware:
+The benchmarks compare this library against Go's `binary` and `gob` packages, since those are the closest in terms of features.
+
+| Comparison | Time | Memory | Allocations |
+| --- | ---: | ---: | ---: |
+| [`Block`](#block-api-1) vs `binary.ByteOrder` | +6% | same | same |
+| [`TypedWriter`](#typedwriter) vs `binary.Write` | **−85%** | **−100%** | **−100%** |
+| [`TypedReader`](#typedreader) vs `binary.Read` | **−77%** | **−100%** | **−100%** |
+| [`PackedEncoder`](#packedencoder) vs `gob.Encoder` | **−24%** | **−92%** | **−86%** |
+| [`PackedDecoder`](#packeddecoder) vs `gob.Decoder` | **−53%** | **−81%** | **−98%** |
+
+Values are medians of 10 runs, summarized with [benchstat](https://pkg.go.dev/golang.org/x/perf/cmd/benchstat). The `±` figures are 95% confidence intervals. Results were measured with Go 1.27 on the following hardware:
 
 ```
 goos: linux
 goarch: amd64
-pkg: github.com/mokiat/gblob
 cpu: AMD Ryzen 7 3700X 8-Core Processor
 ```
 
-You can find the benchmark tests in the `bench_test.go` file. You can run them with the following command:
+The benchmarks are in [`bench_test.go`](bench_test.go). To run them yourself:
 
 ```sh
-go test -benchmem -run=^$ -bench ^Benchmark github.com/mokiat/gblob
+go test -benchmem -run='^$' -bench '^Benchmark' -count 10 . | tee bench.txt
+benchstat bench.txt
 ```
-Adjust the `^Benchmark` regex to focus on specific benchmark sets and use the `-cpuprofile bench.pprof` flag if profiling is desired.
 
-Take the results that follow with a grain of salt. Do your own measurements for your particular use case.
+Adjust the `^Benchmark` regex to focus on specific benchmarks, and add `-cpuprofile bench.pprof` if profiling is desired.
+
+> [!NOTE]
+> Take these results with a grain of salt and do your own measurements for your particular use case.
 
 
 ### Block API
 
-Following is a benchmark comparison between `Block` and Go's `binary.ByteOrder` API.
+Each operation writes and then reads back 1024 `uint32` values.
 
-| Approach | Time per Operation | Allocated Memory per Operation | Allocation Count per Operation |
-| -------- | -----------------: | -----------------------------: | ------------------: |
-| `Block` | 1493 ns/op | 0 B/op | 0 allocs/op |
-| `binary.ByteOrder` | 1496 ns/op | 0 B/op | 0 allocs/op |
+| Approach | Time / op | Memory / op | Allocations / op |
+| --- | ---: | ---: | ---: |
+| `Block` | 3.19 µs ± 2% | 0 B | 0 |
+| `binary.ByteOrder` | 2.99 µs ± 2% | 0 B | 0 |
 
-> Both APIs provide similar performance so it boils down to ease of use of and personal preference.
+Both APIs perform about the same, so the choice comes down to ease of use and personal preference.
 
 
 ### TypedWriter
 
-Following is a benchmark comparison between `TypedWriter` and Go's `binary.Write` functions.
+Each operation writes 1024 `uint32` values to a `bytes.Buffer`.
 
-| Approach | Time per Operation | Allocated Memory per Operation | Allocation Count per Operation |
-| -------- | -----------------: | -----------------------------: | ------------------: |
-| `TypedWriter` | 7753 ns/op | 0 B/op | 0 allocs/op |
-| `binary.Write` | 39768 ns/op | 4096 B/op | 1024 allocs/op |
+| Approach | Time / op | Memory / op | Allocations / op |
+| --- | ---: | ---: | ---: |
+| `TypedWriter` | **7.20 µs** ± 3% | **0 B** | **0** |
+| `binary.Write` | 46.60 µs ± 3% | 4.0 KiB | 1,024 |
 
-> The `TypedWriter` does not allocate any memory per write operation and it also runs about `3-4 times` faster. In reality, it allocates an initial buffer of size `8 bytes` that it reuses to achieve these results.
+`TypedWriter` is about **6.5× faster** and does not allocate memory per write.
 
 
 ### TypedReader
 
-Following is a benchmark comparison between `TypedReader` and Go's `binary.Read` functions.
+Each operation reads 1024 `uint32` values from a `bytes.Reader`.
 
-| Approach | Time per Operation | Allocated Memory per Operation | Allocation Count per Operation |
-| -------- | -----------------: | -----------------------------: | ------------------: |
-| `TypedReader` | 11595 ns/op | 0 B/op | 0 allocs/op |
-| `binary.Read` | 53088 ns/op | 4096 B/op | 1024 allocs/op |
+| Approach | Time / op | Memory / op | Allocations / op |
+| --- | ---: | ---: | ---: |
+| `TypedReader` | **11.07 µs** ± 3% | **0 B** | **0** |
+| `binary.Read` | 47.74 µs ± 8% | 4.0 KiB | 1,024 |
 
-> The `TypedReader` does not allocate any memory per read and it also runs `4-5 times` faster. This is again achieved by having the `TypedReader` allocate an initial buffer of `8 bytes` that it reuses.
+`TypedReader` is about **4.3× faster** and does not allocate memory per read.
 
 
 ### PackedEncoder
 
-When serializing larger types with `PackedEncoder` vs `binary.Write`, the performance difference is negligible, though the memory aspect remains the same as before. More interesting in this case is the comparison with `gob.Encoder`, due to a similar feature set.
+Each operation encodes 1024 structs, each containing primitives, a `[32]byte` array, a nested struct and a `[]uint64` slice of 256 items. Since `binary.Write` lacks support for slices, `gob.Encoder` is the closer comparison.
 
-**WARNING:** The scenario that is compared is the one where a new instance of an `Encoder` is created for each `Encode` performed (i.e. `gob.NewEncoder(out).Encode(&target)`). This is arguably the more common scenario (saving an asset / writing a response). When a `gob.Encoder` is reused to encode multiple sequences of items to a stream, it is significantly faster than `PackedEncoder`, likely due to caching.
+| Approach | Time / op | Memory / op | Allocations / op |
+| --- | ---: | ---: | ---: |
+| `PackedEncoder` | **7.71 ms** ± 4% | **177 KiB** | **3,072** |
+| `gob.Encoder` | 10.09 ms ± 1% | 2.20 MiB | 22,528 |
 
-| Approach | Time per Operation | Allocated Memory per Operation | Allocation Count per Operation |
-| -------- | -----------------: | -----------------------------: | ------------------: |
-| `PackedEncoder` | 7644113 ns/op | 179158 B/op | 3072 allocs/op |
-| `gob.Encoder` | 11349161 ns/op | 2408841 B/op | 38912 allocs/op |
+`PackedEncoder` is about **24% faster** and allocates **92% less** memory.
 
-> Here the `gob.Encoder` performs worse, especially when memory is concerned.
+> [!WARNING]
+> The benchmark creates a new encoder for each `Encode` call (i.e. `gob.NewEncoder(out).Encode(&target)`), which is arguably the more common scenario (saving an asset, writing a response). When a single `gob.Encoder` is reused to encode many items to a stream, it is significantly faster than `PackedEncoder`, likely due to its type caching.
 
 
 ### PackedDecoder
 
-Following is the comparison between `PackedDecoder` and `gob.Decoder`.
+Each operation decodes the 1024 structs produced by the encoder benchmark.
 
-**WARNING:** The scenario that is compared is the one where a new instance of a `Decoder` is created for each `Decode` performed (i.e. `gob.NewDecoder(in).Decode(&target)`). This is arguably the more common scenario (loading an asset / reading a request). When a `gob.Decoder` is reused to read multiple sequences of items from a stream, it is significantly faster than `PackedDecoder`, likely due to caching.
+| Approach | Time / op | Memory / op | Allocations / op |
+| --- | ---: | ---: | ---: |
+| `PackedDecoder` | **18.69 ms** ± 6% | **2.16 MiB** | **5,120** |
+| `gob.Decoder` | 39.37 ms ± 2% | 11.07 MiB | 206,848 |
 
-| Approach | Time per Operation | Allocated Memory per Operation | Allocation Count per Operation |
-| -------- | -----------------: | -----------------------------: | ------------------: |
-| `PackedDecoder` | 17483112 ns/op | 2261422 B/op | 5120 allocs/op |
-| `gob.Decoder` | 45206563 ns/op | 11466272 B/op | 236565 allocs/op |
+`PackedDecoder` is about **2.1× faster** and allocates **81% less** memory.
 
-> The `gob.Decoder` performs worse, especially when memory is concerned.
+> [!WARNING]
+> The benchmark creates a new decoder for each `Decode` call (i.e. `gob.NewDecoder(in).Decode(&target)`), which is arguably the more common scenario (loading an asset, reading a request). When a single `gob.Decoder` is reused to read many items from a stream, it is significantly faster than `PackedDecoder`, likely due to its type caching.

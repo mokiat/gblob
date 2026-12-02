@@ -5,7 +5,8 @@ import "io"
 // TypedReader represents a reader that can parse specific Go types from
 // a byte sequence.
 //
-// The endianness depends on the actual implementation.
+// The endianness depends on the actual implementation. See
+// [NewLittleEndianReader] and [NewBigEndianReader].
 type TypedReader interface {
 
 	// ReadUint8 reads a single uint8 from the source.
@@ -42,14 +43,14 @@ type TypedReader interface {
 	// them inside target.
 	ReadBytes(target []byte) error
 
-	// SkipBytes will skip the number of bytes specified. If the underlying
-	// reader is a Seeker, it will use Seek to skip the bytes, otherwise it will
-	// read the bytes and discard them.
+	// SkipBytes skips the specified number of bytes. If the underlying
+	// reader is an [io.Seeker], it uses Seek to skip the bytes, otherwise it
+	// reads the bytes and discards them.
 	SkipBytes(count int) error
 }
 
-// NewLittleEndianReader returns an implementation of TypedReader that reads
-// from the specified in Reader in Little Endian order.
+// NewLittleEndianReader returns an implementation of [TypedReader] that reads
+// from the specified [io.Reader] in Little Endian order.
 func NewLittleEndianReader(in io.Reader) TypedReader {
 	return &typedReader[LittleEndianBlock]{
 		in:     in,
@@ -57,8 +58,8 @@ func NewLittleEndianReader(in io.Reader) TypedReader {
 	}
 }
 
-// NewBigEndianReader returns an implementation of TypedReader that reads
-// from the specified in Reader in Big Endian order.
+// NewBigEndianReader returns an implementation of [TypedReader] that reads
+// from the specified [io.Reader] in Big Endian order.
 func NewBigEndianReader(in io.Reader) TypedReader {
 	return &typedReader[BigEndianBlock]{
 		in:     in,

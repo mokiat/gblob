@@ -21,6 +21,10 @@ var _ = Describe("PackedEncoder", func() {
 
 	type CustomBytes []uint8
 
+	type CustomByte uint8
+
+	type CustomByteElems []CustomByte
+
 	type CustomArray [3]uint16
 
 	type CustomSlice []uint16
@@ -176,6 +180,20 @@ var _ = Describe("PackedEncoder", func() {
 				0x31, 0xFA, 0x45, 0xAC, 0x5F, 0x21, // items
 			),
 		),
+		Entry("[]CustomByte", // fast track
+			[]CustomByte{0x31, 0xFA, 0x45, 0xAC, 0x5F, 0x21},
+			seq(
+				0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x31, 0xFA, 0x45, 0xAC, 0x5F, 0x21, // items
+			),
+		),
+		Entry("CustomByteElems", // fast track
+			CustomByteElems{0x31, 0xFA, 0x45, 0xAC, 0x5F, 0x21},
+			seq(
+				0x06, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x31, 0xFA, 0x45, 0xAC, 0x5F, 0x21, // items
+			),
+		),
 		Entry("slice",
 			[]uint16{0x31FA, 0x45AC, 0x5F21},
 			seq(
@@ -295,6 +313,38 @@ var _ = Describe("PackedEncoder", func() {
 		Entry("*Encodable",
 			&testEncodable{},
 			seq(0x39),
+		),
+		Entry("struct with Encodable field",
+			struct {
+				A uint8
+				E testEncodable
+			}{A: 0x01},
+			seq(0x01, 0x39),
+		),
+		Entry("slice of Encodable",
+			[]testEncodable{{}, {}},
+			seq(
+				0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x39, 0x39, // items
+			),
+		),
+		Entry("array of Encodable",
+			[2]testEncodable{},
+			seq(0x39, 0x39),
+		),
+		Entry("map with Encodable value",
+			map[uint8]testEncodable{0x01: {}},
+			seq(
+				0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x01, 0x39, // items
+			),
+		),
+		Entry("map with Encodable key",
+			map[testEncodable]uint8{{}: 0x01},
+			seq(
+				0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x39, 0x01, // items
+			),
 		),
 	)
 })
