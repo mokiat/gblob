@@ -314,6 +314,38 @@ var _ = Describe("PackedEncoder", func() {
 			&testEncodable{},
 			seq(0x39),
 		),
+		Entry("struct with Encodable field",
+			struct {
+				A uint8
+				E testEncodable
+			}{A: 0x01},
+			seq(0x01, 0x39),
+		),
+		Entry("slice of Encodable",
+			[]testEncodable{{}, {}},
+			seq(
+				0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x39, 0x39, // items
+			),
+		),
+		Entry("array of Encodable",
+			[2]testEncodable{},
+			seq(0x39, 0x39),
+		),
+		Entry("map with Encodable value",
+			map[uint8]testEncodable{0x01: {}},
+			seq(
+				0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x01, 0x39, // items
+			),
+		),
+		Entry("map with Encodable key",
+			map[testEncodable]uint8{{}: 0x01},
+			seq(
+				0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x39, 0x01, // items
+			),
+		),
 	)
 })
 

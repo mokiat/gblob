@@ -13,6 +13,10 @@ var (
 
 // PackedDecodable is an interface that can be implemented by types that want to
 // provide a custom packed decoding.
+//
+// DecodePacked should be implemented with a pointer receiver, so that it can
+// modify the value being decoded. The matching PackedEncodable implementation
+// should use a value receiver.
 type PackedDecodable interface {
 
 	// DecodePacked decodes the receiver from the specified reader.
@@ -139,17 +143,21 @@ func (d *PackedDecoder) decodeValue(value reflect.Value) error {
 		value.SetFloat(float64(v))
 		return nil
 	case reflect.Array:
-		count := value.Len()
-		for i := range count {
-			if err := d.decodeValue(value.Index(i)); err != nil {
-				return err
-			}
-		}
-		return nil
+		return d.decodeElements(value)
 	case reflect.Struct:
 		fieldCount := value.NumField()
 		for i := range fieldCount {
 			field := value.Field(i)
+			// Fields are addressable, so if the field type implements
+			// PackedDecodable with a pointer receiver, the method is called
+			// through the field's address.
+			if reflect.PointerTo(field.Type()).Implements(decodableType) {
+				decodable, _ := reflect.TypeAssert[PackedDecodable](field.Addr())
+				if err := decodable.DecodePacked(d.in); err != nil {
+					return err
+				}
+				continue
+			}
 			if err := d.decodeValue(field); err != nil {
 				return err
 			}
@@ -169,15 +177,10 @@ func (d *PackedDecoder) decodeValue(value reflect.Value) error {
 				return err
 			}
 			value.Set(data)
-		} else {
-			value.Set(reflect.MakeSlice(value.Type(), int(count), int(count)))
-			for i := 0; i < int(count); i++ {
-				if err := d.decodeValue(value.Index(i)); err != nil {
-					return err
-				}
-			}
+			return nil
 		}
-		return nil
+		value.Set(reflect.MakeSlice(value.Type(), int(count), int(count)))
+		return d.decodeElements(value)
 	case reflect.Map:
 		count, err := d.in.ReadUint64()
 		if err != nil {
@@ -210,4 +213,28 @@ func (d *PackedDecoder) decodeValue(value reflect.Value) error {
 	default:
 		return fmt.Errorf("unsupported type: %v", kind)
 	}
+}
+
+// decodeElements decodes the elements of the specified array or slice.
+//
+// Elements are addressable, so if the element type implements
+// PackedDecodable with a pointer receiver, the method is called through each
+// element's address. The check is performed once for the element type
+// instead of for each element.
+func (d *PackedDecoder) decodeElements(value reflect.Value) error {
+	if reflect.PointerTo(value.Type().Elem()).Implements(decodableType) {
+		for i := range value.Len() {
+			decodable, _ := reflect.TypeAssert[PackedDecodable](value.Index(i).Addr())
+			if err := decodable.DecodePacked(d.in); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	for i := range value.Len() {
+		if err := d.decodeValue(value.Index(i)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

@@ -2,6 +2,8 @@ package gblob_test
 
 import (
 	"bytes"
+	"fmt"
+	"reflect"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
@@ -35,6 +37,16 @@ var _ = Describe("PackedDecoder", func() {
 		A uint16
 		B *uint8
 		C uint8
+	}
+
+	type CustomDecodableStruct struct {
+		A uint8
+		D testDecodable
+	}
+
+	type CustomCodableStruct struct {
+		A uint8
+		C testCodable
 	}
 
 	BeforeEach(func() {
@@ -361,6 +373,108 @@ var _ = Describe("PackedDecoder", func() {
 				value: 0x39,
 			}),
 		),
+		Entry("struct with Decodable field",
+			seq(0x01, 0x39),
+			&CustomDecodableStruct{},
+			&CustomDecodableStruct{
+				A: 0x01,
+				D: testDecodable{value: 0x39},
+			},
+		),
+		Entry("slice of struct with Decodable field",
+			seq(
+				0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x01, 0x39, 0x02, 0x3A, // items
+			),
+			new([]CustomDecodableStruct(nil)),
+			new([]CustomDecodableStruct{
+				{A: 0x01, D: testDecodable{value: 0x39}},
+				{A: 0x02, D: testDecodable{value: 0x3A}},
+			}),
+		),
+		Entry("slice of Decodable",
+			seq(
+				0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x39, 0x3A, // items
+			),
+			new([]testDecodable(nil)),
+			new([]testDecodable{{value: 0x39}, {value: 0x3A}}),
+		),
+		Entry("array of Decodable",
+			seq(0x39, 0x3A),
+			new([2]testDecodable{}),
+			new([2]testDecodable{{value: 0x39}, {value: 0x3A}}),
+		),
+		Entry("nested array of Decodable",
+			seq(0x39, 0x3A),
+			new([2][1]testDecodable{}),
+			new([2][1]testDecodable{{{value: 0x39}}, {{value: 0x3A}}}),
+		),
+		Entry("slice of pointers to Decodable",
+			seq(
+				0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x39, 0x3A, // items
+			),
+			new([]*testDecodable(nil)),
+			new([]*testDecodable{{value: 0x39}, {value: 0x3A}}),
+		),
+		Entry("map with Decodable value",
+			seq(
+				0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x01, 0x39, // items
+			),
+			new(map[uint8]testDecodable(nil)),
+			new(map[uint8]testDecodable{0x01: {value: 0x39}}),
+		),
+		Entry("map with Decodable key",
+			seq(
+				0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, // length
+				0x39, 0x01, // items
+			),
+			new(map[testDecodable]uint8(nil)),
+			new(map[testDecodable]uint8{{value: 0x39}: 0x01}),
+		),
+	)
+
+	DescribeTable("round trip of custom types",
+		func(source, target any) {
+			encoder := gblob.NewLittleEndianPackedEncoder(buffer)
+			Expect(encoder.Encode(source)).To(Succeed())
+			Expect(decoder.Decode(target)).To(Succeed())
+			Expect(reflect.ValueOf(target).Elem().Interface()).To(Equal(source))
+			Expect(buffer.Len()).To(BeZero())
+		},
+		Entry("top-level",
+			testCodable{value: 0x12},
+			new(testCodable),
+		),
+		Entry("struct field",
+			CustomCodableStruct{A: 0x01, C: testCodable{value: 0x12}},
+			new(CustomCodableStruct),
+		),
+		Entry("slice of struct",
+			[]CustomCodableStruct{
+				{A: 0x01, C: testCodable{value: 0x12}},
+				{A: 0x02, C: testCodable{value: 0x34}},
+			},
+			new([]CustomCodableStruct),
+		),
+		Entry("slice",
+			[]testCodable{{value: 0x12}, {value: 0x34}},
+			new([]testCodable),
+		),
+		Entry("array",
+			[2]testCodable{{value: 0x12}, {value: 0x34}},
+			new([2]testCodable),
+		),
+		Entry("map value",
+			map[uint8]testCodable{0x01: {value: 0x12}},
+			new(map[uint8]testCodable),
+		),
+		Entry("map key",
+			map[testCodable]uint8{{value: 0x12}: 0x01},
+			new(map[testCodable]uint8),
+		),
 	)
 })
 
@@ -376,5 +490,39 @@ func (d *testDecodable) DecodePacked(reader gblob.TypedReader) error {
 		return err
 	}
 	d.value = v
+	return nil
+}
+
+// testCodable implements PackedEncodable with a value receiver and
+// PackedDecodable with a pointer receiver, as recommended. It writes a marker
+// byte, so that a mismatch between custom and default encoding is detected.
+type testCodable struct {
+	value byte
+}
+
+var _ gblob.PackedEncodable = testCodable{}
+
+var _ gblob.PackedDecodable = (*testCodable)(nil)
+
+func (c testCodable) EncodePacked(writer gblob.TypedWriter) error {
+	if err := writer.WriteUint8(0x47); err != nil {
+		return err
+	}
+	return writer.WriteUint8(c.value)
+}
+
+func (c *testCodable) DecodePacked(reader gblob.TypedReader) error {
+	marker, err := reader.ReadUint8()
+	if err != nil {
+		return err
+	}
+	if marker != 0x47 {
+		return fmt.Errorf("unexpected marker: %#x", marker)
+	}
+	v, err := reader.ReadUint8()
+	if err != nil {
+		return err
+	}
+	c.value = v
 	return nil
 }

@@ -9,6 +9,10 @@ import (
 
 // PackedEncodable is an interface that can be implemented by types that want to
 // provide a custom packed encoding.
+//
+// EncodePacked should be implemented with a value receiver, so that it is
+// called regardless of whether a value or a pointer is being encoded.
+// Types that implement it would normally also implement PackedDecodable.
 type PackedEncodable interface {
 
 	// EncodePacked encodes the receiver into the specified writer.
