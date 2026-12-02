@@ -4,6 +4,11 @@ import "math"
 
 // Block represents a fixed-size block of bytes that holds values encoded in a
 // particular order.
+//
+// The methods panic if the value at the specified offset does not fit inside
+// the block. It is up to the caller to ensure that the block is large enough.
+//
+// See [LittleEndianBlock] and [BigEndianBlock] for the implementations.
 type Block interface {
 
 	// Uint8 returns the uint8 value at the specified offset.
@@ -67,8 +72,8 @@ type Block interface {
 	SetFloat64(offset int, value float64)
 }
 
-// LittleEndianBlock represents a fixed-size block of bytes that holds
-// values encoded in Little Endian order.
+// LittleEndianBlock is a [Block] that holds values encoded in Little Endian
+// order.
 type LittleEndianBlock []byte
 
 var _ Block = (LittleEndianBlock)(nil)
@@ -207,8 +212,7 @@ func (b LittleEndianBlock) SetFloat64(offset int, value float64) {
 	b.SetUint64(offset, math.Float64bits(value))
 }
 
-// BigEndianBlock represents a fixed-size block of bytes that holds
-// values encoded in Big Endian order.
+// BigEndianBlock is a [Block] that holds values encoded in Big Endian order.
 type BigEndianBlock []byte
 
 var _ Block = (BigEndianBlock)(nil)
@@ -347,7 +351,8 @@ func (b BigEndianBlock) SetFloat64(offset int, value float64) {
 	b.SetUint64(offset, math.Float64bits(value))
 }
 
-// blockBuffer is a generics constraint for a Block
+// blockBuffer is a type constraint for a [Block] implementation that is
+// backed by a byte slice.
 type blockBuffer interface {
 	~[]uint8
 	Block

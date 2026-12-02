@@ -3,9 +3,10 @@ package gblob
 import "io"
 
 // TypedWriter represents a writer that can serialize specific Go types to
-// a byte sequence.
+// a byte sequence. No padding or alignment is added to the output.
 //
-// The endianness depends on the actual implementation.
+// The endianness depends on the actual implementation. See
+// [NewLittleEndianWriter] and [NewBigEndianWriter].
 type TypedWriter interface {
 
 	// WriteUint8 writes a single uint8 to the target.
@@ -38,12 +39,12 @@ type TypedWriter interface {
 	// WriteFloat64 writes a single float64 to the target.
 	WriteFloat64(float64) error
 
-	// WriteBytes writes len(bytes) from source to the target.
+	// WriteBytes writes all len(source) bytes from source to the target.
 	WriteBytes(source []byte) error
 }
 
-// NewLittleEndianWriter returns an implementation of TypedWriter that writes
-// to the specified out Writer in Little Endian order.
+// NewLittleEndianWriter returns an implementation of [TypedWriter] that
+// writes to the specified [io.Writer] in Little Endian order.
 func NewLittleEndianWriter(out io.Writer) TypedWriter {
 	return &typedWriter[LittleEndianBlock]{
 		out:    out,
@@ -51,8 +52,8 @@ func NewLittleEndianWriter(out io.Writer) TypedWriter {
 	}
 }
 
-// NewBigEndianWriter returns an implementation of TypedWriter that writes
-// to the specified out Writer in Big Endian order.
+// NewBigEndianWriter returns an implementation of [TypedWriter] that writes
+// to the specified [io.Writer] in Big Endian order.
 func NewBigEndianWriter(out io.Writer) TypedWriter {
 	return &typedWriter[BigEndianBlock]{
 		out:    out,
@@ -65,6 +66,7 @@ type typedWriter[T blockBuffer] struct {
 	buffer T
 }
 
+// WriteUint8 writes a single uint8 to the target.
 func (w *typedWriter[T]) WriteUint8(value uint8) error {
 	w.buffer.SetUint8(0, value)
 	return w.flushBuffer(1)
@@ -124,7 +126,7 @@ func (w *typedWriter[T]) WriteFloat64(value float64) error {
 	return w.flushBuffer(8)
 }
 
-// WriteBytes writes len(bytes) from source to the target.
+// WriteBytes writes all len(source) bytes from source to the target.
 func (w *typedWriter[T]) WriteBytes(source []byte) error {
 	_, err := w.out.Write(source)
 	return err

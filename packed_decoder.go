@@ -15,23 +15,23 @@ var (
 // provide a custom packed decoding.
 //
 // DecodePacked should be implemented with a pointer receiver, so that it can
-// modify the value being decoded. The matching PackedEncodable implementation
-// should use a value receiver.
+// modify the value being decoded. The matching [PackedEncodable]
+// implementation should use a value receiver.
 type PackedDecodable interface {
 
 	// DecodePacked decodes the receiver from the specified reader.
 	DecodePacked(reader TypedReader) error
 }
 
-// NewLittleEndianPackedDecoder creates a new PackedDecoder that is configured
-// to read its input in Little Endian order.
+// NewLittleEndianPackedDecoder creates a new [PackedDecoder] that is
+// configured to read its input in Little Endian order.
 func NewLittleEndianPackedDecoder(in io.Reader) *PackedDecoder {
 	return &PackedDecoder{
 		in: NewLittleEndianReader(in),
 	}
 }
 
-// NewBigEndianPackedDecoder creates a new PackedDecoder that is configured
+// NewBigEndianPackedDecoder creates a new [PackedDecoder] that is configured
 // to read its input in Big Endian order.
 func NewBigEndianPackedDecoder(in io.Reader) *PackedDecoder {
 	return &PackedDecoder{
@@ -39,16 +39,20 @@ func NewBigEndianPackedDecoder(in io.Reader) *PackedDecoder {
 	}
 }
 
-// PackedDecoder decodes arbitrary Go objects from binary form by going through
-// each field in sequence and deserializing it without any padding.
+// PackedDecoder decodes Go values from the binary form produced by a
+// [PackedEncoder] of the same byte order, by going through each field in
+// sequence and deserializing it without any padding.
+//
+// The same types as with [PackedEncoder] are supported. Types can provide a
+// custom decoding by implementing [PackedDecodable].
 type PackedDecoder struct {
 	in TypedReader
 }
 
-// Decode decodes the specified target value from the Reader.
+// Decode decodes the specified target value from the underlying [io.Reader].
 //
 // The target must be a non-nil pointer, unless its type implements
-// PackedDecodable itself (e.g. a slice type with a value receiver that
+// [PackedDecodable] itself (e.g. a slice type with a value receiver that
 // decodes into its existing elements). Otherwise an error is returned.
 func (d *PackedDecoder) Decode(target any) error {
 	value := reflect.ValueOf(target)

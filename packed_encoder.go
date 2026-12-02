@@ -12,22 +12,22 @@ import (
 //
 // EncodePacked should be implemented with a value receiver, so that it is
 // called regardless of whether a value or a pointer is being encoded.
-// Types that implement it would normally also implement PackedDecodable.
+// Types that implement it would normally also implement [PackedDecodable].
 type PackedEncodable interface {
 
 	// EncodePacked encodes the receiver into the specified writer.
 	EncodePacked(writer TypedWriter) error
 }
 
-// NewLittleEndianPackedEncoder creates a new PackedEncoder that is configured
-// to write its output in Little Endian order.
+// NewLittleEndianPackedEncoder creates a new [PackedEncoder] that is
+// configured to write its output in Little Endian order.
 func NewLittleEndianPackedEncoder(out io.Writer) *PackedEncoder {
 	return &PackedEncoder{
 		out: NewLittleEndianWriter(out),
 	}
 }
 
-// NewBigEndianPackedEncoder creates a new PackedEncoder that is configured
+// NewBigEndianPackedEncoder creates a new [PackedEncoder] that is configured
 // to write its output in Big Endian order.
 func NewBigEndianPackedEncoder(out io.Writer) *PackedEncoder {
 	return &PackedEncoder{
@@ -35,13 +35,22 @@ func NewBigEndianPackedEncoder(out io.Writer) *PackedEncoder {
 	}
 }
 
-// PackedEncoder encodes arbitrary Go objects in binary form by going through
-// each field in sequence and serializing it without any padding.
+// PackedEncoder encodes Go values in binary form by going through each field
+// in sequence and serializing it without any padding.
+//
+// Booleans, sized integers (e.g. int32 or uint64), floats, strings, arrays,
+// slices, maps, structs and pointers to these are supported. Strings, slices
+// and maps are prefixed with their length as a uint64. Other types, such as
+// int, uint, complex numbers and interfaces, result in an error.
+//
+// Types can provide a custom encoding by implementing [PackedEncodable].
+//
+// The output can be decoded with a [PackedDecoder] of the same byte order.
 type PackedEncoder struct {
 	out TypedWriter
 }
 
-// Encode encodes the specified source value into the Writer.
+// Encode encodes the specified source value into the underlying [io.Writer].
 func (e *PackedEncoder) Encode(source any) error {
 	return e.encodeValue(reflect.ValueOf(source))
 }
