@@ -161,11 +161,14 @@ func (d *PackedDecoder) decodeValue(value reflect.Value) error {
 			return err
 		}
 		if value.Type().Elem().Kind() == reflect.Uint8 { // fast track
-			data := make([]uint8, count)
-			if err := d.in.ReadBytes(data); err != nil {
+			// Allocate the slice with the target type directly, since the
+			// element type may be a named byte type (e.g. []MyByte), which
+			// cannot be converted from []uint8.
+			data := reflect.MakeSlice(value.Type(), int(count), int(count))
+			if err := d.in.ReadBytes(data.Bytes()); err != nil {
 				return err
 			}
-			value.Set(reflect.ValueOf(data).Convert(value.Type()))
+			value.Set(data)
 		} else {
 			value.Set(reflect.MakeSlice(value.Type(), int(count), int(count)))
 			for i := 0; i < int(count); i++ {
