@@ -46,8 +46,22 @@ type PackedDecoder struct {
 }
 
 // Decode decodes the specified target value from the Reader.
+//
+// The target must be a non-nil pointer, unless its type implements
+// PackedDecodable itself (e.g. a slice type with a value receiver that
+// decodes into its existing elements). Otherwise an error is returned.
 func (d *PackedDecoder) Decode(target any) error {
 	value := reflect.ValueOf(target)
+	if !value.IsValid() {
+		return fmt.Errorf("invalid decode target: nil")
+	}
+	if value.Kind() == reflect.Pointer {
+		if value.IsNil() {
+			return fmt.Errorf("invalid decode target: nil %v", value.Type())
+		}
+	} else if !value.Type().Implements(decodableType) {
+		return fmt.Errorf("invalid decode target: non-pointer %v", value.Type())
+	}
 	return d.decodeValue(value)
 }
 

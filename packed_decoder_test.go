@@ -476,6 +476,45 @@ var _ = Describe("PackedDecoder", func() {
 			new(map[testCodable]uint8),
 		),
 	)
+
+	DescribeTable("invalid targets",
+		func(target any, expectedErr string) {
+			buffer.Write(seq(0x01, 0x02, 0x03, 0x04))
+			Expect(decoder.Decode(target)).To(MatchError(expectedErr))
+			Expect(buffer.Len()).To(Equal(4)) // nothing consumed
+		},
+		Entry("nil",
+			nil,
+			"invalid decode target: nil",
+		),
+		Entry("non-pointer primitive",
+			uint32(0),
+			"invalid decode target: non-pointer uint32",
+		),
+		Entry("non-pointer struct",
+			CustomStruct{},
+			"invalid decode target: non-pointer gblob_test.CustomStruct",
+		),
+		Entry("non-pointer map",
+			map[uint8]uint8{},
+			"invalid decode target: non-pointer map[uint8]uint8",
+		),
+		Entry("nil pointer",
+			(*uint32)(nil),
+			"invalid decode target: nil *uint32",
+		),
+		Entry("nil pointer to Decodable",
+			(*testDecodable)(nil),
+			"invalid decode target: nil *gblob_test.testDecodable",
+		),
+	)
+
+	It("accepts a non-pointer target that implements PackedDecodable", func() {
+		buffer.Write(seq(0x01, 0x02, 0x03))
+		target := make(testSliceDecodable, 3)
+		Expect(decoder.Decode(target)).To(Succeed())
+		Expect(target).To(Equal(testSliceDecodable{0x01, 0x02, 0x03}))
+	})
 })
 
 type testDecodable struct {
@@ -525,4 +564,14 @@ func (c *testCodable) DecodePacked(reader gblob.TypedReader) error {
 	}
 	c.value = v
 	return nil
+}
+
+// testSliceDecodable implements PackedDecodable with a value receiver,
+// decoding into its existing elements.
+type testSliceDecodable []byte
+
+var _ gblob.PackedDecodable = testSliceDecodable(nil)
+
+func (s testSliceDecodable) DecodePacked(reader gblob.TypedReader) error {
+	return reader.ReadBytes(s)
 }
